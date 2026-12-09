@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Answer Sheet Grader (Live)</title>
+<meta name="claude:search" content="A phone tool that grades printed multiple-choice bubble answer sheets from photos. Take a picture of a sheet and it finds the four corner squares, straightens the page, reads the student number, set and shaded answers, and shows the student's name, section and score. Unclear items are flagged for hand correction. Also called an OMR scanner or bubble sheet grader.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm grading tool for a busy lecturer; plain words, big numbers, nothing decorative.
+   IDEA: the teacher's class record and red pen: a ruled ledger with a checked paper beside it.
+   PICTURE: the straightened answer sheet itself, marked green/red/amber like a corrected paper.
+   COLOUR and TYPE: stone ground, black ink, brick red for wrong, green for right, amber for flags; Schibsted Grotesk.
+   LAYOUT: one column on the phone; a sticky exam bar, three tabs (Scan, Results, Setup). */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#221f1c);--ink:light-dark(#141210,#eeeae4);--mute:light-dark(#5e5850,#a79f94);--line:light-dark(#cfc9c0,#3a3530);--red:light-dark(#c8371e,#ff7a5c);--grn:light-dark(#1f7a45,#5fd08e);--amb:light-dark(#a35f00,#f0b04a);--ambbg:light-dark(#fff3dc,#3a2c12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.top{position:sticky;top:0;z-index:5;background:var(--ink);color:var(--bg);padding:10px max(4vw,14px) 0}
+.top h1{margin:0;font-size:15px;font-weight:600;opacity:.8}
+.exsel{display:flex;gap:8px;align-items:center;margin:4px 0 8px}
+.exsel select{flex:1;font:inherit;font-size:17px;font-weight:700;background:transparent;color:inherit;border:0;padding:4px 0}
+.exsel select option{color:#000}
+.tabs{display:flex;gap:2px}
+.tabs button{flex:1;font:inherit;font-weight:600;background:transparent;color:inherit;border:0;padding:10px 4px;opacity:.65;border-bottom:3px solid transparent;min-height:44px}
+.tabs button.on{opacity:1;border-color:var(--red)}
+main{max-width:760px;margin:0 auto;padding:16px max(4vw,14px) 80px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+h2{font-size:22px;line-height:1.15;margin:0 0 10px}h3{font-size:17px;margin:14px 0 8px}
+.mute{color:var(--mute)}.small{font-size:14px}
+.btn{font:inherit;font-weight:700;min-height:48px;padding:10px 16px;border-radius:8px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center}
+.btn.pri{background:var(--ink);color:var(--bg)}.btn.red{border-color:var(--red);color:var(--red)}
+.btn.sm{min-height:40px;padding:6px 12px;font-size:15px;border-width:1.5px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--amb);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>.grow{flex:1}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:10px}.big .btn{min-height:84px;font-size:18px;flex-direction:column}
+input,select,textarea{font:inherit;font-size:16px;padding:10px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);width:100%}
+textarea{font-family:ui-monospace,Menlo,monospace;letter-spacing:.06em}
+label{display:block;font-weight:600;font-size:14px;margin:10px 0 4px}
+.hidden{display:none!important}
+.who{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:start}
+.who .nm{font-size:clamp(22px,6vw,30px);font-weight:700;line-height:1.1}
+.score{font-size:clamp(40px,12vw,56px);font-weight:700;line-height:1;text-align:right;white-space:nowrap}
+.score small{font-size:.4em;color:var(--mute)}
+.crop{width:100%;border:1px solid var(--line);border-radius:6px;display:block;background:#fff;margin-top:4px}
+.flag{background:var(--ambbg);border-left:4px solid var(--amb);border-radius:6px;padding:10px 12px;margin:8px 0}
+.flag b{display:block}
+.flag.done{background:transparent;border-left-color:var(--grn)}
+.opts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.opts button{min-width:44px;min-height:44px;font:inherit;font-weight:700;border:1.5px solid var(--ink);background:var(--panel);color:var(--ink);border-radius:22px;padding:0 12px}
+.opts button.on{background:var(--ink);color:var(--bg)}
+.sheet{overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff;max-height:80vh}
+.sheet canvas{display:block;width:100%}.sheet.zoom canvas{width:200%}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.grid button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px;text-align:left;min-height:44px}
+.grid .ok{border-left:4px solid var(--grn)}.grid .bad{border-left:4px solid var(--red)}.grid .fl{border-left:4px solid var(--amb);background:var(--ambbg)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink);padding:6px 4px}
+td{border-bottom:1px solid var(--line);padding:9px 4px;vertical-align:top}td.n{text-align:right;white-space:nowrap;font-weight:700}
+tr.tap{cursor:pointer}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:10px;background:var(--ambbg);color:var(--amb);white-space:nowrap}
+.note{font-size:14px;padding:10px 12px;border-radius:8px;background:var(--ambbg);margin-bottom:12px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-weight:600;z-index:9;max-width:92vw}
+details summary{cursor:pointer;font-weight:600;min-height:40px;display:flex;align-items:center}
+.parts td input{padding:6px}
+@media(prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite;display:inline-block}@keyframes sp{to{transform:rotate(360deg)}}}
+</style></head><body>
+<div class="top"><h1>Answer Sheet Grader · Live</h1>
+<div class="exsel"><select id="exSel" aria-label="Exam"></select></div>
+<nav class="tabs"><button data-t="scan" class="on">Scan</button><button data-t="results">Results</button><button data-t="setup">Setup</button></nav></div>
+<main>
+<section id="v-scan">
+  <div id="scanStart" class="card">
+    <h2>Scan an answer sheet</h2>
+    <p class="mute small" style="margin-top:0">Lay the sheet flat with all four black corner squares in the photo. Keep only one sheet's squares in view, avoid strong shadows, and hold the phone above the sheet.</p>
+    <div class="big">
+      <label class="btn pri" style="margin:0">Take photo<input id="camIn" type="file" accept="image/*" capture="environment" class="hidden"></label>
+      <label class="btn" style="margin:0">Choose photo<input id="galIn" type="file" accept="image/*" class="hidden"></label>
+    </div>
+    <div id="liveBox" class="hidden" style="margin-top:12px">
+      <div style="position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:3/4">
+        <video id="vid" playsinline muted style="width:100%;height:100%;object-fit:cover;display:block"></video>
+        <canvas id="ovl" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+        <div id="liveTip" style="position:absolute;left:0;right:0;bottom:0;padding:10px 12px;background:rgba(0,0,0,.6);color:#fff;font-weight:600;font-size:15px">Starting camera…</div>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="camStop">Stop camera</button><span class="small mute grow">It captures by itself when all four squares hold still.</span></div>
+    </div>
+    <p id="scanMsg" class="small" aria-live="polite"></p>
+  </div>
+  <div id="review"></div>
+</section>
+<section id="v-results" class="hidden"></section>
+<section id="v-setup" class="hidden"></section>
+</main>
+<div id="toast" class="toast hidden" role="status"></div>
+<script>const LAYOUT={"m":{"TL":[15.0,15.0],"TR":[200.9,15.0],"BL":[15.0,264.4],"BR":[200.9,264.4]},"sn":[[29,[41.5,47.1,52.7,58.3,63.9,69.5,75.1,80.7,86.3,91.9]],[36,[41.5,47.1,52.7,58.3,63.9,69.5,75.1,80.7,86.3,91.9]],[49,[41.5,47.1,52.7,58.3,63.9,69.5,75.1,80.7,86.3,91.9]],[56,[41.5,47.1,52.7,58.3,63.9,69.5,75.1,80.7,86.3,91.9]],[63,[41.5,47.1,52.7,58.3,63.9,69.5,75.1,80.7,86.3,91.9]],[70,[41.5,47.1,52.7,58.3,63.9,69.5,75.1,80.7,86.3,91.9]]],"set":[["A",97,69.5],["B",106,69.5],["C",115,69.5],["D",124,69.5]],"it":[[105.0,[32.3,38.9,45.5,52.1,58.7]],[110.7,[32.3,38.9,45.5,52.1,58.7]],[116.4,[32.3,38.9,45.5,52.1,58.7]],[122.1,[32.3,38.9,45.5,52.1,58.7]],[127.8,[32.3,38.9,45.5,52.1,58.7]],[136.0,[32.3,38.9,45.5,52.1,58.7]],[141.7,[32.3,38.9,45.5,52.1,58.7]],[147.4,[32.3,38.9,45.5,52.1,58.7]],[153.1,[32.3,38.9,45.5,52.1,58.7]],[158.8,[32.3,38.9,45.5,52.1,58.7]],[167.0,[32.3,38.9,45.5,52.1,58.7]],[172.7,[32.3,38.9,45.5,52.1,58.7]],[178.4,[32.3,38.9,45.5,52.1,58.7]],[184.1,[32.3,38.9,45.5,52.1,58.7]],[189.8,[32.3,38.9,45.5,52.1,58.7]],[198.0,[32.3,38.9,45.5,52.1,58.7]],[203.7,[32.3,38.9,45.5,52.1,58.7]],[209.4,[32.3,38.9,45.5,52.1,58.7]],[215.1,[32.3,38.9,45.5,52.1,58.7]],[220.8,[32.3,38.9,45.5,52.1,58.7]],[229.0,[32.3,38.9,45.5,52.1,58.7]],[234.7,[32.3,38.9,45.5,52.1,58.7]],[240.4,[32.3,38.9,45.5,52.1,58.7]],[246.1,[32.3,38.9,45.5,52.1,58.7]],[251.8,[32.3,38.9,45.5,52.1,58.7]],[105.0,[75.3,81.9,88.5,95.1,101.7]],[110.7,[75.3,81.9,88.5,95.1,101.7]],[116.4,[75.3,81.9,88.5,95.1,101.7]],[122.1,[75.3,81.9,88.5,95.1,101.7]],[127.8,[75.3,81.9,88.5,95.1,101.7]],[136.0,[75.3,81.9,88.5,95.1,101.7]],[141.7,[75.3,81.9,88.5,95.1,101.7]],[147.4,[75.3,81.9,88.5,95.1,101.7]],[153.1,[75.3,81.9,88.5,95.1,101.7]],[158.8,[75.3,81.9,88.5,95.1,101.7]],[167.0,[75.3,81.9,88.5,95.1,101.7]],[172.7,[75.3,81.9,88.5,95.1,101.7]],[178.4,[75.3,81.9,88.5,95.1,101.7]],[184.1,[75.3,81.9,88.5,95.1,101.7]],[189.8,[75.3,81.9,88.5,95.1,101.7]],[198.0,[75.3,81.9,88.5,95.1,101.7]],[203.7,[75.3,81.9,88.5,95.1,101.7]],[209.4,[75.3,81.9,88.5,95.1,101.7]],[215.1,[75.3,81.9,88.5,95.1,101.7]],[220.8,[75.3,81.9,88.5,95.1,101.7]],[229.0,[75.3,81.9,88.5,95.1,101.7]],[234.7,[75.3,81.9,88.5,95.1,101.7]],[240.4,[75.3,81.9,88.5,95.1,101.7]],[246.1,[75.3,81.9,88.5,95.1,101.7]],[251.8,[75.3,81.9,88.5,95.1,101.7]],[105.0,[118.3,124.9,131.5,138.1,144.7]],[110.7,[118.3,124.9,131.5,138.1,144.7]],[116.4,[118.3,124.9,131.5,138.1,144.7]],[122.1,[118.3,124.9,131.5,138.1,144.7]],[127.8,[118.3,124.9,131.5,138.1,144.7]],[136.0,[118.3,124.9,131.5,138.1,144.7]],[141.7,[118.3,124.9,131.5,138.1,144.7]],[147.4,[118.3,124.9,131.5,138.1,144.7]],[153.1,[118.3,124.9,131.5,138.1,144.7]],[158.8,[118.3,124.9,131.5,138.1,144.7]],[167.0,[118.3,124.9,131.5,138.1,144.7]],[172.7,[118.3,124.9,131.5,138.1,144.7]],[178.4,[118.3,124.9,131.5,138.1,144.7]],[184.1,[118.3,124.9,131.5,138.1,144.7]],[189.8,[118.3,124.9,131.5,138.1,144.7]],[198.0,[118.3,124.9,131.5,138.1,144.7]],[203.7,[118.3,124.9,131.5,138.1,144.7]],[209.4,[118.3,124.9,131.5,138.1,144.7]],[215.1,[118.3,124.9,131.5,138.1,144.7]],[220.8,[118.3,124.9,131.5,138.1,144.7]],[229.0,[118.3,124.9,131.5,138.1,144.7]],[234.7,[118.3,124.9,131.5,138.1,144.7]],[240.4,[118.3,124.9,131.5,138.1,144.7]],[246.1,[118.3,124.9,131.5,138.1,144.7]],[251.8,[118.3,124.9,131.5,138.1,144.7]],[105.0,[161.3,167.9,174.5,181.1,187.7]],[110.7,[161.3,167.9,174.5,181.1,187.7]],[116.4,[161.3,167.9,174.5,181.1,187.7]],[122.1,[161.3,167.9,174.5,181.1,187.7]],[127.8,[161.3,167.9,174.5,181.1,187.7]],[136.0,[161.3,167.9,174.5,181.1,187.7]],[141.7,[161.3,167.9,174.5,181.1,187.7]],[147.4,[161.3,167.9,174.5,181.1,187.7]],[153.1,[161.3,167.9,174.5,181.1,187.7]],[158.8,[161.3,167.9,174.5,181.1,187.7]],[167.0,[161.3,167.9,174.5,181.1,187.7]],[172.7,[161.3,167.9,174.5,181.1,187.7]],[178.4,[161.3,167.9,174.5,181.1,187.7]],[184.1,[161.3,167.9,174.5,181.1,187.7]],[189.8,[161.3,167.9,174.5,181.1,187.7]],[198.0,[161.3,167.9,174.5,181.1,187.7]],[203.7,[161.3,167.9,174.5,181.1,187.7]],[209.4,[161.3,167.9,174.5,181.1,187.7]],[215.1,[161.3,167.9,174.5,181.1,187.7]],[220.8,[161.3,167.9,174.5,181.1,187.7]],[229.0,[161.3,167.9,174.5,181.1,187.7]],[234.7,[161.3,167.9,174.5,181.1,187.7]],[240.4,[161.3,167.9,174.5,181.1,187.7]],[246.1,[161.3,167.9,174.5,181.1,187.7]],[251.8,[161.3,167.9,174.5,181.1,187.7]]],"r":2.2,"pw":[215.9,279.4]};
+</script>
+<script>// ---- Sheet reader: finds the 4 corner squares, straightens, measures bubbles ----
+const OMR = (() => {
+  const T_FILL = 0.50, T_MAYBE = 0.33, FIT_MIN = 25;   // darkness thresholds (0 = paper, 1 = black)
+
+  function grayFrom(src, maxDim) {
+    const SW = src.videoWidth || src.width, SH = src.videoHeight || src.height;
+    const sc = Math.min(1, maxDim / Math.max(SW, SH));
+    const w = Math.round(SW * sc), h = Math.round(SH * sc);
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const cx = cv.getContext("2d", { willReadFrequently: true });
+    cx.drawImage(src, 0, 0, w, h);
+    const d = cx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+    for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+    return { g, w, h, sc };
+  }
+  function integral(a, w, h) {
+    const I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) { let row = 0;
+      for (let x = 0; x < w; x++) { row += a[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + row; } }
+    return I;
+  }
+  function boxSum(I, w, h, x, y, r) {
+    const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(w, x + r + 1), y1 = Math.min(h, y + r + 1), W = w + 1;
+    return [I[y1 * W + x1] - I[y0 * W + x1] - I[y1 * W + x0] + I[y0 * W + x0], (x1 - x0) * (y1 - y0)];
+  }
+  function blur(a, w, h, r) {
+    const I = integral(a, w, h), o = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [s, n] = boxSum(I, w, h, x, y, r); o[y * w + x] = s / n; }
+    return o;
+  }
+  function morph(b, w, h, r, dilate) {
+    const I = integral(b, w, h), o = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [s, n] = boxSum(I, w, h, x, y, r); o[y * w + x] = dilate ? (s > 0 ? 1 : 0) : (s >= n ? 1 : 0); }
+    return o;
+  }
+  function blobs(b, w, h) {
+    const lab = new Int32Array(w * h), out = [], st = new Int32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      if (!b[i] || lab[i]) continue;
+      let sp = 0, n = 0, sx = 0, sy = 0, x0 = w, y0 = h, x1 = 0, y1 = 0; st[sp++] = i; lab[i] = 1;
+      while (sp) { const p = st[--sp], x = p % w, y = (p / w) | 0; n++; sx += x; sy += y;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        const nb = [p - 1, p + 1, p - w, p + w];
+        for (let k = 0; k < 4; k++) { const q = nb[k]; if (q < 0 || q >= w * h) continue;
+          if ((k === 0 && x === 0) || (k === 1 && x === w - 1)) continue;
+          if (b[q] && !lab[q]) { lab[q] = 1; st[sp++] = q; } } }
+      out.push({ n, cx: sx / n, cy: sy / n, x0, y0, x1, y1 });
+    }
+    return out;
+  }
+  function findSquares(G) {
+    const { w, h } = G, k = Math.max(w, h) / 1400, rr = Math.max(1, Math.round(2 * k));
+    const g = blur(G.g, w, h, rr), I = integral(g, w, h), bin = new Uint8Array(w * h), R = Math.round(50 * k);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [s, n] = boxSum(I, w, h, x, y, R); bin[y * w + x] = g[y * w + x] < s / n - 25 ? 1 : 0; }
+    const closed = morph(morph(bin, w, h, rr, true), w, h, rr, false), minA = 150 * k * k;
+    return blobs(closed, w, h).filter(c => {
+      const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
+      return c.n > minA && c.n < 0.02 * w * h && bw / bh > 0.6 && bw / bh < 1.6 && c.n / (bw * bh) > 0.55 &&
+        c.x0 > 1 && c.y0 > 1 && c.x1 < w - 2 && c.y1 < h - 2;
+    });
+  }
+  // homography from 4 point pairs (src mm -> dst px)
+  function homog(src, dst) {
+    const A = [], B = [];
+    for (let i = 0; i < 4; i++) { const [x, y] = src[i], [u, v] = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); B.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); B.push(v); }
+    for (let c = 0; c < 8; c++) { let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      [A[c], A[p]] = [A[p], A[c]]; [B[c], B[p]] = [B[p], B[c]]; if (Math.abs(A[c][c]) < 1e-12) return null;
+      for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; B[r] -= f * B[c]; } }
+    const hh = B.map((b, i) => b / A[i][i]); return [...hh, 1];
+  }
+  const map = (H, x, y) => { const z = H[6] * x + H[7] * y + 1; return [(H[0] * x + H[1] * y + H[2]) / z, (H[3] * x + H[4] * y + H[5]) / z]; };
+  function px(G, x, y) {
+    const { g, w, h } = G; if (x < 0 || y < 0 || x >= w - 1 || y >= h - 1) return 255;
+    const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * w + x0;
+    return g[i] * (1 - fx) * (1 - fy) + g[i + 1] * fx * (1 - fy) + g[i + w] * (1 - fx) * fy + g[i + w + 1] * fx * fy;
+  }
+  function templateScore(G, H, nItems) {
+    let s = 0, n = 0; const r = LAYOUT.r;
+    for (let k = 0; k < Math.min(nItems, 100); k += 3) { const [y, xs] = LAYOUT.it[k];
+      for (let j = 0; j < 4; j++) { const x = xs[j]; let ring = 255;
+        for (let a = 0; a < 12; a++) { const t = a * Math.PI / 6, [u, v] = map(H, x + r * Math.cos(t), y + r * Math.sin(t)); ring = Math.min(ring, px(G, u, v)); }
+        const [gu, gv] = map(H, x + 3.3, y); s += px(G, gu, gv) - ring; n++; } }
+    return s / n;
+  }
+  function locate(G, nItems) {
+    const sq = findSquares(G).sort((a, b) => b.n - a.n).slice(0, 12), M = LAYOUT.m;
+    const can = [M.TL, M.TR, M.BL, M.BR]; let best = null;
+    for (let a = 0; a < sq.length; a++) for (let b = a + 1; b < sq.length; b++) for (let c = b + 1; c < sq.length; c++) for (let d = c + 1; d < sq.length; d++) {
+      const S = [sq[a], sq[b], sq[c], sq[d]], ar = S.map(s => s.n);
+      if (Math.max(...ar) / Math.min(...ar) > 2.5) continue;
+      const P = S.map(s => [s.cx, s.cy]);
+      const bySum = [...P].sort((p, q) => (p[0] + p[1]) - (q[0] + q[1])), byDif = [...P].sort((p, q) => (p[0] - p[1]) - (q[0] - q[1]));
+      const tl = bySum[0], br = bySum[3], tr = byDif[3], bl = byDif[0];
+      if (new Set([tl, tr, bl, br]).size < 4) continue;
+      const D = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+      const wd = (D(tl, tr) + D(bl, br)) / 2, ht = (D(tl, bl) + D(tr, br)) / 2;
+      const sideMM = Math.sqrt(ar.reduce((x, y) => x + y) / 4) / (wd / 185.9);
+      if (sideMM < 6 || sideMM > 14) continue;
+      // try the 4 rotations (photo may be sideways or upside down)
+      const rings = [[tl, tr, br, bl], [tr, br, bl, tl], [br, bl, tl, tr], [bl, tl, tr, br]];
+      for (const [p0, p1, p2, p3] of rings) {
+        const ratio = (D(p0, p3) + D(p1, p2)) / (D(p0, p1) + D(p3, p2));
+        if (Math.abs(ratio / (249.4 / 185.9) - 1) > 0.3) continue;
+        const H = homog([M.TL, M.TR, M.BR, M.BL], [p0, p1, p2, p3]); if (!H) continue;
+        const s = templateScore(G, H, nItems);
+        if (!best || s > best.s) best = { s, H };
+      }
+    }
+    return { best, nSquares: sq.length };
+  }
+  function darkness(G, H, x, y) {
+    const r = LAYOUT.r * 0.65; let sum = 0, n = 0;
+    for (let dy = -r; dy <= r; dy += 0.25) for (let dx = -r; dx <= r; dx += 0.25) {
+      if (dx * dx + dy * dy > r * r) continue; const [u, v] = map(H, x + dx, y + dy); sum += px(G, u, v); n++; }
+    const ring = [];
+    for (let a = 0; a < 16; a++) { const t = a * Math.PI / 8, [u, v] = map(H, x + 2.9 * Math.cos(t), y + 2.9 * Math.sin(t)); ring.push(px(G, u, v)); }
+    ring.sort((p, q) => q - p); const white = Math.max(60, (ring[0] + ring[1] + ring[2] + ring[3]) / 4);
+    return Math.max(0, Math.min(1, 1 - (sum / n) / white));
+  }
+  function classify(ds) {
+    const filled = [], maybe = [];
+    ds.forEach((d, i) => { if (d >= T_FILL) filled.push(i); else if (d >= T_MAYBE) maybe.push(i); });
+    const status = maybe.length ? "unclear" : filled.length === 0 ? "blank" : filled.length > 1 ? "multi" : "ok";
+    return { filled, maybe, status };
+  }
+  // straightened picture for the review screen
+  function straighten(G, H, pxPerMM) {
+    const [PW, PH] = LAYOUT.pw, w = Math.round(PW * pxPerMM), h = Math.round(PH * pxPerMM);
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const cx = cv.getContext("2d"), im = cx.createImageData(w, h), d = im.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [u, v] = map(H, x / pxPerMM, y / pxPerMM), g = px(G, u, v), i = (y * w + x) * 4;
+      d[i] = d[i + 1] = d[i + 2] = g; d[i + 3] = 255; }
+    cx.putImageData(im, 0, 0); return cv;
+  }
+  // quick check for live camera frames: where are the corners, and is it the sheet?
+  function quick(src, nItems, maxDim = 640) {
+    const G = grayFrom(src, maxDim), { best, nSquares } = locate(G, nItems), M = LAYOUT.m;
+    if (!best || best.s < FIT_MIN) return { ok: false, nSquares };
+    return { ok: true, fit: best.s, pts: [M.TL, M.TR, M.BR, M.BL].map(p => map(best.H, p[0], p[1]).map(v => v / G.sc)) };
+  }
+  async function read(file, nItems, sets) {
+    const bmp = await createImageBitmap(file);
+    const G1 = grayFrom(bmp, 1400), { best, nSquares } = locate(G1, nItems);
+    if (!best || best.s < FIT_MIN) return { ok: false, reason: nSquares < 4 ? `Only ${nSquares} of the 4 corner squares were found.` : "The corner squares were found, but the bubbles did not line up.", score: best && best.s };
+    const G2 = grayFrom(bmp, 2600), k = G2.sc / G1.sc, H = best.H.slice();
+    for (let i = 0; i < 3; i++) H[i] *= k; for (let i = 3; i < 6; i++) H[i] *= k;
+    const sn = LAYOUT.sn.map(([x, ys]) => { const ds = ys.map(y => darkness(G2, H, x, y)); return { ds, ...classify(ds) }; });
+    const setOpts = LAYOUT.set.filter(s => sets.includes(s[0]));
+    const setDs = setOpts.map(([, x, y]) => darkness(G2, H, x, y)), setC = classify(setDs);
+    const items = [];
+    for (let n = 0; n < nItems; n++) { const [y, xs] = LAYOUT.it[n], ds = xs.map(x => darkness(G2, H, x, y)); items.push({ ds, ...classify(ds) }); }
+    bmp.close && bmp.close();
+    return { ok: true, fit: best.s, sn, set: { labels: setOpts.map(s => s[0]), ds: setDs, ...setC }, items, image: straighten(G2, H, 3) };
+  }
+  return { read, quick, classify, T_FILL, T_MAYBE };
+})();
+</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const L5 = "ABCDE";
+const S = { exams: [], classes: [], scans: [], examId: null, cur: null, tab: "scan", db: null, dbReady: false };
+let toastT;
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), 3200); }
+const digits = s => String(s || "").replace(/\D/g, "");
+const fmtSN = d => d.length === 6 ? d.slice(0, 2) + "-" + d.slice(2) : d;
+const courseKey = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]+/g, "");
+
+// ---------- storage: claude db (synced, private to owner) with a phone-only fallback ----------
+const LS = { get(k, d) { try { return JSON.parse(localStorage.getItem("asg:" + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem("asg:" + k, JSON.stringify(v)); } catch {} } };
+async function dbList(col, where) {
+  let q = S.db.collection(col); if (where) q = q.where(...where);
+  const snap = await Promise.race([q.get(), new Promise((_, r) => setTimeout(() => r(new Error("timeout")), 10000))]);
+  return snap.docs.map(d => ({ ...d.data() }));
+}
+async function put(col, obj) {
+  if (S.db) await S.db.doc(col + "/" + obj.id).set(obj);
+  const all = LS.get(col, []).filter(x => x.id !== obj.id); if (col !== "scans") { all.push(obj); LS.set(col, all); }
+}
+async function del(col, id) { if (S.db) await S.db.doc(col + "/" + id).delete(); LS.set(col, LS.get(col, []).filter(x => x.id !== id)); }
+async function loadAll() {
+  if (S.db) {
+    try { S.exams = await dbList("exams"); S.classes = await dbList("classes"); LS.set("exams", S.exams); LS.set("classes", S.classes); }
+    catch (e) { toast("Couldn't reach saved data. Showing what this phone remembers."); }
+  }
+  if (!S.examId || !S.exams.some(e => e.id === S.examId)) S.examId = LS.get("examId", null);
+  if (!S.exams.some(e => e.id === S.examId)) S.examId = S.exams[0]?.id || null;
+  await loadScans(); renderAll();
+}
+async function loadScans() {
+  S.scans = [];
+  if (!S.examId) return;
+  if (S.db) { try { S.scans = await dbList("scans", ["examId", "==", S.examId]); } catch { toast("Couldn't load saved scans."); } }
+  else S.scans = LS.get("scans:" + S.examId, []);
+}
+async function saveScan(rec) {
+  if (S.db) {
+    try { await S.db.doc("scans/" + rec.id).set(rec); }
+    catch (e) { const r2 = { ...rec }; delete r2.img; await S.db.doc("scans/" + rec.id).set(r2); }
+  } else { const all = LS.get("scans:" + rec.examId, []).filter(x => x.id !== rec.id); all.push(rec); LS.set("scans:" + rec.examId, all); }
+  S.scans = S.scans.filter(x => x.id !== rec.id); S.scans.push(rec);
+}
+async function deleteScan(rec) {
+  if (S.db) await S.db.doc("scans/" + rec.id).delete();
+  else LS.set("scans:" + rec.examId, LS.get("scans:" + rec.examId, []).filter(x => x.id !== rec.id));
+  S.scans = S.scans.filter(x => x.id !== rec.id);
+}
+
+// ---------- grading ----------
+const exam = () => S.exams.find(e => e.id === S.examId);
+function roster(ex) { const c = S.classes.find(k => courseKey(k.course) === courseKey(ex?.course)); return c ? c.students : []; }
+function pointsFor(ex, n) { const p = (ex.parts || []).find(p => n >= p.from && n <= p.to); return p ? +p.points : 1; }
+function evalScan(rec, ex) {
+  const fix = rec.fix || { items: {} }, flags = [];
+  const snRead = rec.read.sn.map(c => { const k = OMR.classify(c.d); return k.status === "ok" ? String(k.filled[0]) : "?"; }).join("");
+  const snD = fix.sn ? digits(fix.sn) : snRead;
+  const stu = roster(ex).find(s => digits(s.sn) === snD);
+  if (!fix.sn && snRead.includes("?")) flags.push({ kind: "sn", msg: "Student number not clearly shaded" });
+  else if (!stu) flags.push({ kind: "sn", msg: "Student number " + fmtSN(snD) + " is not in the class list" });
+  const sk = OMR.classify(rec.read.set.d);
+  let set = fix.set || (sk.status === "ok" ? rec.read.set.labels[sk.filled[0]] : "");
+  if (!set) flags.push({ kind: "set", msg: sk.status === "multi" ? "More than one set shaded" : sk.status === "blank" ? "No set shaded" : "Set shading is unclear" });
+  const key = set ? (ex.keys?.[set] || "") : "";
+  if (set && key.length < ex.items) flags.push({ kind: "set", msg: "No answer key saved for Set " + set + " yet" });
+  let score = 0, max = 0; const items = [];
+  for (let n = 1; n <= ex.items; n++) {
+    const raw = rec.read.items[n - 1], k = OMR.classify(raw.d), pts = pointsFor(ex, n); max += pts;
+    let ans = k.filled.map(i => L5[i]).join(""), status = k.status, fixed = false;
+    const f = fix.items?.[n];
+    if (f !== undefined) { fixed = true; if (f !== "*") { ans = f; status = f.length === 1 ? "ok" : f === "" ? "blank" : "multi"; } }
+    const correct = !!key[n - 1] && ans.length === 1 && ans === key[n - 1];
+    if (correct) score += pts;
+    const need = !fixed && status !== "ok";
+    items.push({ n, ans, status, correct, key: key[n - 1] || "", pts, need, maybe: k.maybe.map(i => L5[i]).join("") });
+    if (need && status !== "blank") flags.push({ kind: "item", n, msg: status === "multi" ? `Item ${n}: two or more shaded (${ans})` : `Item ${n}: unclear shading` + (k.maybe.length ? ` (${k.maybe.map(i => L5[i]).join(", ")} lightly shaded)` : "") });
+  }
+  const blanks = items.filter(i => i.need && i.status === "blank").map(i => i.n);
+  if (blanks.length) flags.push({ kind: "blank", ns: blanks, msg: (blanks.length === 1 ? "Item " : "Items ") + blanks.join(", ") + ": no answer shaded" });
+  return { snD, stu, set, key, score: key.length >= ex.items ? score : null, max, items, flags };
+}
+
+// ---------- scanning ----------
+async function onPhoto(file) {
+  const ex = exam(); if (!file) return;
+  if (!ex) { toast("Set up an exam first (Setup tab)."); return; }
+  $("#scanMsg").innerHTML = '<span class="spin">◐</span> Reading the sheet…'; $("#review").innerHTML = "";
+  await new Promise(r => setTimeout(r, 30));
+  try {
+    const r = await OMR.read(file, ex.items, ex.sets);
+    if (!r.ok) { $("#scanMsg").innerHTML = "<b>Couldn't read this sheet.</b> " + esc(r.reason) + " Retake the photo with all four corner squares clearly in view, the sheet flat, and no other sheet's squares showing."; return; }
+    const r2 = v => Math.round(v * 100) / 100;
+    const thumb = document.createElement("canvas"); thumb.width = Math.round(r.image.width * 2 / 3); thumb.height = Math.round(r.image.height * 2 / 3);
+    thumb.getContext("2d").drawImage(r.image, 0, 0, thumb.width, thumb.height);
+    S.cur = { rec: { id: ex.id + "__" + Date.now().toString(36), examId: ex.id, savedAt: null, fit: r2(r.fit),
+      read: { sn: r.sn.map(c => ({ d: c.ds.map(r2) })), set: { labels: r.set.labels, d: r.set.ds.map(r2) }, items: r.items.map(i => ({ d: i.ds.map(r2) })) },
+      fix: { items: {} }, img: thumb.toDataURL("image/jpeg", 0.6) }, image: r.image, isNew: true };
+    $("#scanMsg").textContent = ""; renderReview(); if (LIVE && cam.on) $("#review").scrollIntoView({ behavior: "smooth" });
+  } catch (e) { $("#scanMsg").textContent = "Something went wrong reading this photo: " + e.message; }
+}
+$("#camIn").addEventListener("change", e => { onPhoto(e.target.files[0]); e.target.value = ""; });
+$("#galIn").addEventListener("change", e => { onPhoto(e.target.files[0]); e.target.value = ""; });
+
+function cropFrom(img, x, y, w, h) {
+  const k = img.width / LAYOUT.pw[0], c = document.createElement("canvas"); c.width = w * k; c.height = h * k;
+  c.getContext("2d").drawImage(img, x * k, y * k, w * k, h * k, 0, 0, c.width, c.height); return c.toDataURL();
+}
+function drawSheet(cv, img, ev, rec) {
+  const k = img.width / LAYOUT.pw[0]; cv.width = img.width; cv.height = img.height;
+  const g = cv.getContext("2d"); g.drawImage(img, 0, 0);
+  const ring = (x, y, col, w = 2.5, dash) => { g.beginPath(); g.setLineDash(dash ? [4, 3] : []); g.lineWidth = w; g.strokeStyle = col; g.arc(x * k, y * k, 3.0 * k, 0, 7); g.stroke(); };
+  ev.items.forEach(it => {
+    const [y, xs] = LAYOUT.it[it.n - 1];
+    if (it.need) { g.fillStyle = "rgba(240,160,0,.28)"; g.fillRect((xs[0] - 9) * k, (y - 2.8) * k, (xs[4] - xs[0] + 12) * k, 5.6 * k); }
+    [...it.ans].forEach(a => { const i = L5.indexOf(a); if (i >= 0) ring(xs[i], y, it.correct ? "#1f9a55" : "#d8321b"); });
+    if (it.key && !it.correct) { const i = L5.indexOf(it.key); if (i >= 0) ring(xs[i], y, "#1f9a55", 2, true); }
+  });
+  [...ev.snD].forEach((d, c) => { const col = LAYOUT.sn[c]; if (col && /\d/.test(d)) ring(col[0], col[1][+d], "#2463c4"); });
+  const so = LAYOUT.set.find(s => s[0] === ev.set); if (so) ring(so[1], so[2], "#2463c4");
+}
+function renderReview() {
+  const box = $("#review"); if (!S.cur) { box.innerHTML = ""; $("#scanStart").classList.remove("hidden"); return; }
+  const ex = exam(), { rec } = S.cur, ev = evalScan(rec, ex), ros = roster(ex);
+  $("#scanStart").classList.toggle("hidden", !(LIVE && cam.on && S.cur.isNew));
+  const dup = S.scans.find(s => s.id !== rec.id && digits(evalScan(s, ex).snD) === ev.snD && !ev.snD.includes("?"));
+  const nm = ev.stu ? esc(ev.stu.name) : '<span style="color:var(--amb)">Student not matched</span>';
+  const fl = ev.flags;
+  const sections = [...new Set(ros.map(s => s.section))].sort();
+  box.innerHTML = `<div class="card">
+    <div class="who"><div><div class="nm">${nm}</div>
+      <div class="mute">${ev.stu ? esc(ev.stu.section) + " · " : ""}${esc(fmtSN(ev.snD))} · Set ${esc(ev.set || "?")}</div></div>
+      <div class="score">${ev.score === null ? "–" : ev.score}<small> / ${ev.max}</small></div></div>
+    <label>Name written on the sheet</label><img class="crop" id="cropName" alt="Handwritten name">
+    <label>Student number written in the boxes</label><img class="crop" id="cropSN" alt="Handwritten student number" style="max-width:260px">
+    ${dup ? `<div class="flag" style="margin-top:12px"><b>Already scanned</b>This student already has a saved sheet (score ${evalScan(dup, ex).score ?? "–"}). Saving replaces it.</div>` : ""}
+  </div>
+  <div class="card"><h3 style="margin-top:0">${fl.length ? `Needs your check (${fl.length})` : "Nothing to check ✓"}</h3>
+    ${fl.map(f => flagHTML(f, ev, rec, ros, sections)).join("")}
+    ${fl.length ? `<p class="small mute">Two or more shaded counts as wrong (instruction on the sheet). Choose “Keep as read” to accept what was read, or tap the right letter if you decide otherwise.</p>` : ""}
+  </div>
+  <div class="row" style="margin-bottom:14px">
+    <button class="btn pri grow" id="bSave">${S.cur.isNew ? "Save and scan next" : "Save changes"}</button>
+    <button class="btn red" id="bDrop">${S.cur.isNew ? "Discard" : "Delete"}</button>
+    ${S.cur.isNew ? "" : `<button class="btn" id="bClose">Close</button>`}</div>
+  <div class="card"><div class="row"><h3 class="grow" style="margin:0">Checked sheet</h3><button class="btn sm" id="bZoom">Zoom</button></div>
+    <p class="small mute">Green ring: correct. Red ring: wrong answer, with the right one dashed green. Amber: needs your check. Blue: student number and set as read.</p>
+    <div class="sheet" id="sheetBox"><canvas id="sheetCv"></canvas></div></div>
+  <div class="card"><details><summary>All answers (tap one to change it)</summary><div class="grid" style="margin-top:8px">
+    ${ev.items.map(it => `<button data-item="${it.n}" class="${it.need ? "fl" : it.correct ? "ok" : "bad"}"><b>${it.n}</b> ${esc(it.ans || "–")}${it.key && !it.correct ? ` <span class="mute">(key ${esc(it.key)})</span>` : ""}</button>`).join("")}
+  </div><div id="itemEdit"></div></details></div>`;
+  const draw = img => { $("#cropName").src = cropFrom(img, 82, 24.5, 113, 12); $("#cropSN").src = cropFrom(img, 22, 29, 56, 9.5); drawSheet($("#sheetCv"), img, ev, rec); };
+  if (S.cur.image) draw(S.cur.image);
+  else if (rec.img) { const im = new Image(); im.onload = () => draw(im); im.src = rec.img; }
+  bindReview(ev, rec);
+}
+function flagHTML(f, ev, rec, ros, sections) {
+  if (f.kind === "sn") return `<div class="flag"><b>${esc(f.msg)}</b>
+    <div class="row" style="margin-top:8px"><input id="snFix" class="grow" inputmode="numeric" placeholder="e.g. 23-1041" value="${esc(rec.fix.sn || "")}" aria-label="Correct student number"><button class="btn sm" id="snApply">Use number</button></div>
+    <select id="snPick" style="margin-top:8px" aria-label="Pick student"><option value="">…or pick the student from the class list</option>
+    ${sections.map(sec => `<optgroup label="${esc(sec)}">${ros.filter(s => s.section === sec).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<option value="${esc(s.sn)}">${esc(s.name)} (${esc(s.sn)})</option>`).join("")}</optgroup>`).join("")}</select></div>`;
+  if (f.kind === "set") return `<div class="flag"><b>${esc(f.msg)}</b><div class="opts">${exam().sets.map(s => `<button data-set="${s}" class="${ev.set === s ? "on" : ""}">Set ${s}</button>`).join("")}</div></div>`;
+  if (f.kind === "blank") return `<div class="flag"><b>${esc(f.msg)}</b><span class="small">If the sheet really is blank there, confirm it. Otherwise open “All answers” below and tap the item.</span><div class="opts"><button id="blankOk">Confirm blank (counted wrong)</button></div></div>`;
+  return `<div class="flag"><b>${esc(f.msg)}</b><div class="opts" data-n="${f.n}">${[...L5].map(l => `<button data-a="${l}">${l}</button>`).join("")}<button data-a="">Blank</button><button data-a="*">Keep as read</button></div></div>`;
+}
+function bindReview(ev, rec) {
+  const rer = () => renderReview();
+  $("#snApply")?.addEventListener("click", () => { const d = digits($("#snFix").value); if (d.length !== 6) { toast("Enter 6 digits, like 23-1041."); return; } rec.fix.sn = fmtSN(d); rer(); });
+  $("#snPick")?.addEventListener("change", e => { if (e.target.value) { rec.fix.sn = e.target.value; rer(); } });
+  $("#blankOk")?.addEventListener("click", () => { ev.flags.find(f => f.kind === "blank").ns.forEach(n => rec.fix.items[n] = ""); rer(); });
+  document.querySelectorAll("[data-set]").forEach(b => b.addEventListener("click", () => { rec.fix.set = b.dataset.set; rer(); }));
+  document.querySelectorAll(".opts[data-n] button").forEach(b => b.addEventListener("click", () => { rec.fix.items[b.parentNode.dataset.n] = b.dataset.a; rer(); }));
+  document.querySelectorAll("[data-item]").forEach(b => b.addEventListener("click", () => {
+    const n = +b.dataset.item, it = ev.items[n - 1];
+    $("#itemEdit").innerHTML = `<div class="flag done"><b>Item ${n}: read as ${esc(it.ans || "blank")}${it.key ? ", key " + esc(it.key) : ""}</b><div class="opts" data-n="${n}">${[...L5].map(l => `<button data-a="${l}" class="${it.ans === l ? "on" : ""}">${l}</button>`).join("")}<button data-a="">Blank</button></div></div>`;
+    $("#itemEdit").querySelectorAll("button").forEach(x => x.addEventListener("click", () => { rec.fix.items[n] = x.dataset.a; rer(); }));
+  }));
+  $("#bZoom").addEventListener("click", () => $("#sheetBox").classList.toggle("zoom"));
+  $("#bClose")?.addEventListener("click", () => { S.cur = null; renderReview(); go("results"); });
+  $("#bDrop").addEventListener("click", async () => {
+    if (!S.cur.isNew) { if (!S.cur.armed) { S.cur.armed = true; $("#bDrop").textContent = "Tap again to delete"; return; } await deleteScan(rec); toast("Deleted."); S.cur = null; renderReview(); go("results"); return; }
+    S.cur = null; cam.needClear = false; renderReview(); });
+  $("#bSave").addEventListener("click", async () => {
+    const ex = exam(); $("#bSave").disabled = true;
+    const dup = S.scans.find(s => s.id !== rec.id && evalScan(s, ex).snD === ev.snD && !ev.snD.includes("?"));
+    try { if (dup) await deleteScan(dup); rec.savedAt = rec.savedAt || new Date().toISOString(); await saveScan(rec);
+      toast(`Saved: ${ev.stu ? ev.stu.name : fmtSN(ev.snD)} · ${ev.score ?? "–"} / ${ev.max}`);
+      const wasNew = S.cur.isNew; S.cur = null; cam.needClear = true; renderReview(); if (!wasNew) go("results"); window.scrollTo(0, 0);
+    } catch (e) { toast("Couldn't save: " + e.message); $("#bSave").disabled = false; }
+  });
+}
+
+// ---------- results ----------
+function renderResults() {
+  const v = $("#v-results"), ex = exam();
+  if (!ex) { v.innerHTML = `<div class="card"><h2>No exam yet</h2><p>Add one in Setup.</p></div>`; return; }
+  const ros = roster(ex), evs = S.scans.map(s => ({ s, e: evalScan(s, ex) }));
+  const bySec = {}; evs.forEach(x => { const sec = x.e.stu?.section || "Not matched"; (bySec[sec] = bySec[sec] || []).push(x); });
+  const scannedSN = new Set(evs.map(x => x.e.snD));
+  const secs = [...new Set([...ros.map(s => s.section), ...Object.keys(bySec)])].sort((a, b) => (a === "Not matched") - (b === "Not matched") || a.localeCompare(b));
+  const nFlag = evs.filter(x => x.e.flags.length).length;
+  v.innerHTML = `<div class="card"><h2>${esc(ex.title)}</h2><p class="mute" style="margin:0">${evs.length} of ${ros.length} sheets scanned · ${nFlag} need a check. Export and item analysis come in the next stage.</p></div>` +
+    secs.map(sec => { const rows = (bySec[sec] || []).sort((a, b) => (a.e.stu?.name || "~").localeCompare(b.e.stu?.name || "~"));
+      const missing = ros.filter(s => s.section === sec && !scannedSN.has(digits(s.sn)));
+      return `<div class="card"><h3 style="margin-top:0">${esc(sec)} <span class="mute small">${rows.length} scanned</span></h3>
+      ${rows.length ? `<table><thead><tr><th>Student</th><th>Set</th><th style="text-align:right">Score</th></tr></thead><tbody>
+      ${rows.map(x => `<tr class="tap" data-id="${esc(x.s.id)}"><td>${esc(x.e.stu?.name || "Unmatched")}<div class="small mute">${esc(fmtSN(x.e.snD))} ${x.e.flags.length ? `<span class="chip">${x.e.flags.length} to check</span>` : ""}</div></td><td>${esc(x.e.set || "?")}</td><td class="n">${x.e.score ?? "–"} / ${x.e.max}</td></tr>`).join("")}</tbody></table>` : ""}
+      ${missing.length ? `<details><summary>Not yet scanned (${missing.length})</summary><p class="small">${missing.map(s => esc(s.name)).join("; ")}</p></details>` : ""}</div>`; }).join("");
+  v.querySelectorAll("tr[data-id]").forEach(tr => tr.addEventListener("click", () => {
+    const rec = S.scans.find(s => s.id === tr.dataset.id); S.cur = { rec: JSON.parse(JSON.stringify(rec)), isNew: false }; S.cur.rec.fix = S.cur.rec.fix || { items: {} }; S.cur.rec.fix.items = S.cur.rec.fix.items || {};
+    go("scan"); renderReview(); window.scrollTo(0, 0); }));
+}
+
+// ---------- setup ----------
+let editing = null;
+function renderSetup() {
+  const v = $("#v-setup");
+  v.innerHTML = `${S.db ? "" : `<div class="note">${LIVE ? "This live version saves on this phone only (in this browser). Don't clear the browser data until you've exported your results." : "Saving on this phone only right now. Your data will sync once the page connects."}</div>`}
+  <div class="card"><h2>Exams</h2>${S.exams.length ? `<table><tbody>${S.exams.map(e => `<tr><td><b>${esc(e.title)}</b><div class="small mute">${esc(e.course)} · ${e.items} items · Sets ${esc(e.sets.join(", "))} · keys: ${e.sets.map(s => s + ((e.keys?.[s] || "").length >= e.items ? " ✓" : " missing")).join(", ")}</div></td><td class="n"><button class="btn sm" data-ed="${esc(e.id)}">Edit</button></td></tr>`).join("")}</tbody></table>` : `<p class="mute">No exams yet.</p>`}
+  <button class="btn" id="newEx" style="margin-top:10px">New exam</button><div id="exForm"></div></div>
+  <div class="card"><h2>Class lists</h2>${S.classes.length ? `<table><tbody>${S.classes.map(c => { const secs = {}; c.students.forEach(s => secs[s.section] = (secs[s.section] || 0) + 1);
+    return `<tr><td><b>${esc(c.course)}</b><div class="small mute">${c.students.length} students · ${Object.entries(secs).map(([k, n]) => esc(k) + " (" + n + ")").join(", ")}</div></td></tr>`; }).join("")}</tbody></table>` : `<p class="mute">No class lists yet.</p>`}
+  <label>Upload a class list (CSV with student number, name and section columns)</label><input type="file" id="csvIn" accept=".csv,text/csv">
+  <label>Course code, if the file has no subject column</label><input id="csvCourse" placeholder="e.g. EE 27">
+  <p id="csvMsg" class="small"></p></div>
+  <div class="card"><h2>Answer sheets</h2><p class="small" style="margin:0">Printed sheets come as PDFs from the project chat. Each exam's number of items and sets here must match its printed sheet. Every sheet uses the same bubble positions, so this scanner reads all of them.</p></div>`;
+  $("#newEx").addEventListener("click", () => { editing = null; examForm(); });
+  v.querySelectorAll("[data-ed]").forEach(b => b.addEventListener("click", () => { editing = S.exams.find(e => e.id === b.dataset.ed); examForm(); }));
+  $("#csvIn").addEventListener("change", e => importCSV(e.target.files[0]));
+}
+function examForm() {
+  const e = editing || { course: S.classes[0]?.course || "", title: "", items: 50, sets: ["A", "B"], keys: {}, parts: [] };
+  const parts = e.parts?.length ? e.parts : [{ name: "All", from: 1, to: e.items, points: 1 }];
+  $("#exForm").innerHTML = `<h3>${editing ? "Edit exam" : "New exam"}</h3>
+  <label>Course code (must match a class list)</label><input id="fCourse" value="${esc(e.course)}" list="courses"><datalist id="courses">${S.classes.map(c => `<option value="${esc(c.course)}">`).join("")}</datalist>
+  <label>Exam name</label><input id="fTitle" value="${esc(e.title)}" placeholder="EE 27 Final Exam">
+  <label>Number of items used (1–100)</label><input id="fItems" type="number" min="1" max="100" value="${e.items}">
+  <label>Sets</label><div class="opts" id="fSets">${["A", "B", "C", "D"].map(s => `<button type="button" data-s="${s}" class="${e.sets.includes(s) ? "on" : ""}">${s}</button>`).join("")}</div>
+  <div id="fKeys"></div>
+  <label>Points</label><table class="parts"><thead><tr><th>Part</th><th>From</th><th>To</th><th>Points each</th></tr></thead><tbody id="fParts">${parts.map(partRow).join("")}</tbody></table>
+  <button type="button" class="btn sm" id="fAddPart" style="margin-top:6px">Add part</button>
+  <p id="fMsg" class="small" style="color:var(--red)"></p>
+  <div class="row"><button class="btn pri grow" id="fSave">Save exam</button><button class="btn" id="fCancel">Cancel</button></div>`;
+  const keysUI = () => { const sets = [...document.querySelectorAll("#fSets .on")].map(b => b.dataset.s), n = +$("#fItems").value || 0;
+    const old = {}; document.querySelectorAll("#fKeys textarea").forEach(t => old[t.dataset.k] = t.value);
+    $("#fKeys").innerHTML = sets.map(s => { const val = old[s] ?? e.keys?.[s] ?? ""; return `<label>Answer key, Set ${s} <span class="mute" data-c="${s}"></span></label><textarea rows="3" data-k="${s}" placeholder="Type the ${n} letters in order, e.g. ADCCA…">${esc(val)}</textarea>`; }).join("");
+    const cnt = () => document.querySelectorAll("#fKeys textarea").forEach(t => { const k = t.value.toUpperCase().replace(/[^A-E]/g, ""); t.previousElementSibling.querySelector("[data-c]").textContent = `${k.length} of ${n} letters`; });
+    document.querySelectorAll("#fKeys textarea").forEach(t => t.addEventListener("input", cnt)); cnt(); };
+  keysUI();
+  document.querySelectorAll("#fSets button").forEach(b => b.addEventListener("click", () => { b.classList.toggle("on"); keysUI(); }));
+  $("#fItems").addEventListener("input", keysUI);
+  $("#fAddPart").addEventListener("click", () => $("#fParts").insertAdjacentHTML("beforeend", partRow({ name: "", from: "", to: "", points: 1 })));
+  $("#fCancel").addEventListener("click", () => $("#exForm").innerHTML = "");
+  $("#fSave").addEventListener("click", async () => {
+    const n = +$("#fItems").value, sets = [...document.querySelectorAll("#fSets .on")].map(b => b.dataset.s), msg = [];
+    const keys = {}; document.querySelectorAll("#fKeys textarea").forEach(t => keys[t.dataset.k] = t.value.toUpperCase().replace(/[^A-E]/g, ""));
+    const parts = [...document.querySelectorAll("#fParts tr")].map(tr => { const i = tr.querySelectorAll("input"); return { name: i[0].value.trim(), from: +i[1].value, to: +i[2].value, points: +i[3].value }; }).filter(p => p.from && p.to);
+    if (!$("#fCourse").value.trim()) msg.push("Enter the course code.");
+    if (!$("#fTitle").value.trim()) msg.push("Enter the exam name.");
+    if (!(n >= 1 && n <= 100)) msg.push("Items must be 1 to 100.");
+    if (!sets.length) msg.push("Pick at least one set.");
+    Object.entries(keys).forEach(([s, k]) => { if (k.length && k.length !== n) msg.push(`Set ${s} key has ${k.length} letters, not ${n}.`); });
+    for (let i = 1; i <= n; i++) if (parts.length && !parts.some(p => i >= p.from && i <= p.to)) { msg.push(`Item ${i} is not in any part.`); break; }
+    if (msg.length) { $("#fMsg").textContent = msg.join(" "); return; }
+    const obj = { ...(editing || {}), id: editing?.id || courseKey($("#fCourse").value) + "-" + Date.now().toString(36), course: $("#fCourse").value.trim(), title: $("#fTitle").value.trim(), items: n, sets, keys, parts, updatedAt: new Date().toISOString() };
+    try { await put("exams", obj); S.exams = S.exams.filter(x => x.id !== obj.id).concat(obj); S.examId = obj.id; LS.set("examId", obj.id); await loadScans(); toast("Exam saved."); renderAll(); }
+    catch (err) { $("#fMsg").textContent = "Couldn't save: " + err.message; }
+  });
+}
+const partRow = p => `<tr><td><input value="${esc(p.name)}" aria-label="Part name"></td><td><input type="number" value="${esc(p.from)}" aria-label="From item"></td><td><input type="number" value="${esc(p.to)}" aria-label="To item"></td><td><input type="number" step="0.5" value="${esc(p.points)}" aria-label="Points"></td></tr>`;
+function parseCSV(t) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; } else f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); } return rows.filter(r => r.some(x => x.trim()));
+}
+async function importCSV(file) {
+  if (!file) return; const rows = parseCSV((await file.text()).replace(/^﻿/, "")), h = rows[0].map(x => x.trim().toLowerCase());
+  const col = (...res) => { for (const re of res) { const i = h.findIndex(x => re.test(x)); if (i >= 0) return i; } return -1; };
+  const iSN = col(/student.?(no|num|number|id)/, /^(id|sn|id.?no)$/), iFull = col(/full.?name/, /^name$/), iLast = col(/last.?name|surname/), iFirst = col(/first/),
+    iSec = col(/section|^sec$/), iCourse = col(/subject.?code|course.?code/, /^course$/, /^subject$/);
+  if (iSN < 0 || (iFull < 0 && iLast < 0) || iSec < 0) { $("#csvMsg").textContent = "Couldn't find the student number, name and section columns. Column names found: " + rows[0].join(", "); return; }
+  const typed = $("#csvCourse").value.trim();
+  if (iCourse < 0 && !typed) { $("#csvMsg").textContent = "This file has no subject column. Type the course code above, then choose the file again."; return; }
+  const groups = {}; let skipped = 0;
+  rows.slice(1).forEach(r => { const sn = digits(r[iSN]); if (sn.length !== 6) { skipped++; return; }
+    const name = iFull >= 0 && r[iFull]?.trim() ? r[iFull].trim() : [r[iLast], r[iFirst]].filter(Boolean).join(", ");
+    const course = typed || r[iCourse].trim(); (groups[course] = groups[course] || []).push({ sn: fmtSN(sn), name, section: (r[iSec] || "").trim() }); });
+  const done = [];
+  for (const [course, students] of Object.entries(groups)) { const obj = { id: courseKey(course), course, students, source: file.name, updatedAt: new Date().toISOString() };
+    await put("classes", obj); S.classes = S.classes.filter(c => c.id !== obj.id).concat(obj); done.push(`${course}: ${students.length} students`); }
+  renderSetup(); $("#csvMsg").textContent = "Saved " + done.join("; ") + (skipped ? `. Skipped ${skipped} row(s) without a 6-digit student number.` : ".");
+}
+
+// ---------- live camera (only in the live build) ----------
+const LIVE = true;
+const cam = { stream: null, on: false, busy: false, hits: 0, last: null, needClear: false };
+async function startCam() {
+  if (!exam()) { toast("Set up an exam first (Setup tab)."); return; }
+  $("#liveBox").classList.remove("hidden"); $("#liveTip").textContent = "Starting camera…";
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1920 } } });
+    const v = $("#vid"); v.srcObject = cam.stream; await v.play(); cam.on = true; cam.hits = 0; document.querySelector("#scanStart .big").classList.add("hidden"); liveLoop();
+  } catch (e) { $("#liveTip").textContent = "Camera unavailable: " + e.message + ". Use Take photo instead."; }
+}
+function stopCam() { cam.on = false; cam.stream?.getTracks().forEach(t => t.stop()); cam.stream = null; $("#liveBox").classList.add("hidden"); document.querySelector("#scanStart .big").classList.remove("hidden"); }
+function drawOverlay(r, v) {
+  const o = $("#ovl"), W = o.clientWidth, H = o.clientHeight; o.width = W; o.height = H; const g = o.getContext("2d");
+  if (!r || !r.ok) return;
+  const sc = Math.max(W / v.videoWidth, H / v.videoHeight), dx = (W - v.videoWidth * sc) / 2, dy = (H - v.videoHeight * sc) / 2;
+  g.strokeStyle = cam.hits >= 2 ? "#3ddc84" : "#ffc233"; g.lineWidth = 4; g.beginPath();
+  r.pts.forEach(([x, y], i) => i ? g.lineTo(x * sc + dx, y * sc + dy) : g.moveTo(x * sc + dx, y * sc + dy)); g.closePath(); g.stroke();
+}
+async function liveLoop() {
+  if (!cam.on) return;
+  const v = $("#vid"), ex = exam();
+  if (!S.cur && !cam.busy && v.readyState >= 2 && ex) {
+    cam.busy = true;
+    try {
+      const r = OMR.quick(v, ex.items, 640); drawOverlay(r, v);
+      if (!r.ok) { cam.hits = 0; cam.needClear = false; $("#liveTip").textContent = r.nSquares ? `Found ${Math.min(r.nSquares, 4)} of 4 corner squares. Fit the whole sheet in view.` : "Point the camera at an answer sheet."; }
+      else if (cam.needClear) { $("#liveTip").textContent = "Saved. Put the next sheet in view."; }
+      else {
+        const moved = cam.last ? Math.max(...r.pts.map((p, i) => Math.hypot(p[0] - cam.last[i][0], p[1] - cam.last[i][1]))) / v.videoWidth : 1;
+        cam.hits = moved < 0.015 ? cam.hits + 1 : 1; cam.last = r.pts;
+        $("#liveTip").textContent = cam.hits >= 2 ? "Reading…" : "Sheet found. Hold still…";
+        if (cam.hits >= 2) {
+          const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0);
+          cam.hits = 0; cam.last = null;
+          if (navigator.vibrate) try { navigator.vibrate(60); } catch {}
+          await onPhoto(c);
+          if (S.cur) $("#liveTip").textContent = "Read. Check the result below.";
+        }
+      }
+    } catch (e) { $("#liveTip").textContent = "Error: " + e.message; }
+    cam.busy = false;
+  }
+  setTimeout(liveLoop, 200);
+}
+if (LIVE) {
+  document.querySelector("#scanStart .big").insertAdjacentHTML("afterbegin", `<button class="btn pri" id="camStart" style="grid-column:1/-1">Start live scanning</button>`);
+  $("#camStart").addEventListener("click", startCam); $("#camStop").addEventListener("click", stopCam);
+}
+
+// ---------- shell ----------
+function renderExSel() {
+  $("#exSel").innerHTML = S.exams.length ? S.exams.map(e => `<option value="${esc(e.id)}" ${e.id === S.examId ? "selected" : ""}>${esc(e.title)}</option>`).join("") : `<option>No exam yet: open Setup</option>`;
+}
+$("#exSel").addEventListener("change", async e => { S.examId = e.target.value; LS.set("examId", S.examId); S.cur = null; await loadScans(); renderAll(); });
+function go(t) { S.tab = t; document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  ["scan", "results", "setup"].forEach(x => $("#v-" + x).classList.toggle("hidden", x !== t));
+  if (t === "results") renderResults(); if (t === "setup") renderSetup(); }
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => { if (b.dataset.t !== "scan" && S.cur?.isNew) toast("Unsaved scan kept on the Scan tab."); go(b.dataset.t); }));
+function renderAll() { renderExSel(); renderReview(); go(S.tab); if (!S.exams.length && S.tab === "scan") $("#scanMsg").textContent = "Add your exam and class list in Setup first."; }
+
+S.exams = LS.get("exams", []); S.classes = LS.get("classes", []); S.examId = LS.get("examId", null);
+loadScans().then(renderAll);
+if (window.claude?.use) claude.use("db").then(db => { if (db) { S.db = db; loadAll(); } }).catch(() => {});
+}
+</script></body></html>
